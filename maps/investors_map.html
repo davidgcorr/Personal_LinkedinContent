@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Southern Germany VC Firms Map</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, 'Helvetica Neue', Arial, 'Noto Sans', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+      background: #f8f9fa;
+    }
+    #map {
+      position: absolute;
+      inset: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // --- Map init ---
+    const map = L.map('map').setView([48.5, 10.5], 7);
+    L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      {
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
+      }
+    ).addTo(map);
+
+    // --- Icon class ---
+    const VCIcon = L.Icon.extend({
+      options: {
+        iconSize: [40, 40],
+        iconAnchor: [20, 20],
+        popupAnchor: [0, -20]
+      }
+    });
+
+    // --- SVG icon builder (expects a DATA-URI logo, not a remote URL) ---
+    function createIcon(abbr, color, logoDataUrl = null, showAbbrUnderLogo = true) {
+      const id = 'i' + Math.random().toString(36).slice(2, 9);
+      const hasLogo = !!logoDataUrl;
+
+      const svg = `<?xml version="1.0" encoding="UTF-8"?>
+      <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+        <defs>
+          <linearGradient id="ring-${id}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="rgba(255,255,255,0.9)"/>
+            <stop offset="100%" stop-color="rgba(0,0,0,0.25)"/>
+          </linearGradient>
+          <filter id="shadow-${id}" x="-50%" y="-50%" width="200%" height="200%">
+            <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.25"/>
+          </filter>
+          <clipPath id="clip-${id}">
+            <circle cx="50" cy="50" r="32"/>
+          </clipPath>
+        </defs>
+
+        <circle cx="50" cy="50" r="45"
+            fill="${color}"
+            stroke="url(#ring-${id})"
+            stroke-width="1"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            filter="url(#shadow-${id})"/>
+        <circle cx="50" cy="50" r="55" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="0.2"/>
+
+        ${hasLogo ? `
+          <image href="${logoDataUrl}"
+                 x="18" y="18" width="64" height="64"
+                 preserveAspectRatio="xMidYMid slice"
+                 clip-path="url(#clip-${id})"/>
+        ` : ''}
+
+        ${abbr ? `
+          <text x="50" y="${hasLogo && showAbbrUnderLogo ? 88 : 58}"
+                text-anchor="middle"
+                fill="white"
+                font-size="${hasLogo && showAbbrUnderLogo ? 18 : 28}"
+                font-weight="700"
+                stroke="rgba(0,0,0,0.35)"
+                stroke-width="3"
+                paint-order="stroke">${abbr}</text>
+        ` : ''}
+      </svg>`;
+
+      return new VCIcon({
+        iconUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+      });
+    }
+
+    // --- Helpers to convert remote images to data URIs (for CORS-safe embedding in SVG) ---
+    const logoCache = new Map();
+
+    async function urlToDataURL(url) {
+      const res = await fetch(url, { mode: 'cors' });
+      if (!res.ok) throw new Error('Failed to fetch ' + url + ' (' + res.status + ')');
+      const blob = await res.blob();
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result); // e.g. "data:image/png;base64,AAA..."
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function getLogoDataURI(url) {
+      if (!url) return null;
+      if (!logoCache.has(url)) {
+        // Store the promise so concurrent callers share one fetch
+        logoCache.set(url, urlToDataURL(url).catch(() => null));
+      }
+      return await logoCache.get(url);
+    }
+
+    // --- Logos (remote) ---
+    const logos = {
+      "HV Capital": "https://logo.clearbit.com/hvcapital.com",
+      "Lakestar": "https://logo.clearbit.com/lakestar.com",
+      "UVC Partners": "https://logo.clearbit.com/uvcpartners.com",
+      "Capnamic": "https://logo.clearbit.com/capnamic.com",
+      "BayBG": "https://logo.clearbit.com/baybg.de",
+      "Target Global": "https://logo.clearbit.com/targetglobal.vc",
+      "Digital+ Partners": "https://logo.clearbit.com/yttrium.com", // rebranded to Yttrium
+      "Senovo": "https://logo.clearbit.com/senovo.vc",
+      "Giant Swarm": "https://logo.clearbit.com/giantswarm.io",
+      "Acton Capital": "https://logo.clearbit.com/actoncapital.com",
+      "Reimann Investors": "https://logo.clearbit.com/reimann-investors.com",
+      "MIG Funds": "https://logo.clearbit.com/mig.ag",
+      "Bayern Kapital": "https://logo.clearbit.com/bayernkapital.de",
+      "btov Partners": "https://logo.clearbit.com/b2venture.vc", // btov -> b2venture
+      "Battery Ventures": "https://logo.clearbit.com/battery.com",
+      "Porsche Ventures": "https://logo.clearbit.com/porsche.ventures",
+      "LBBW Venture Capital": "https://logo.clearbit.com/lbbwvc.de",
+      "High-Tech Gründerfonds": "https://logo.clearbit.com/htgf.de",
+      "BMP Ventures": "https://logo.clearbit.com/bmp.com"
+    };
+
+    // --- Data ---
+    // (Store abbr/color separately, create icons below so we can swap them after logos load)
+    const firms = [
+      // Munich-based
+      { name: "HV Capital",             abbr:"HV", color:"#2c3e50", coords:[48.1465,11.5673], address:"Säulingsstraße 1, 80333 München, Germany", description:"One of the largest and most established European VCs", region:"munich" },
+      { name: "Lakestar",               abbr:"LS", color:"#e74c3c", coords:[48.1632,11.5862], address:"Leopoldstraße 11, 80802 München, Germany", description:"A leading European tech investor with a strong presence in Munich", region:"munich" },
+      { name: "UVC Partners",           abbr:"UV", color:"#3498db", coords:[48.1429,11.5804], address:"Ludwigstraße 8, 80539 München, Germany", description:"Focuses on B2B tech and deep tech (Software, IoT, Robotics)", region:"munich" },
+      { name: "Capnamic",               abbr:"CN", color:"#9b59b6", coords:[48.1438,11.5682], address:"Brienner Straße 11, 80333 München, Germany", description:"Early-stage investor with offices in Munich and Cologne", region:"munich" },
+      { name: "BayBG",                  abbr:"BG", color:"#2ecc71", coords:[48.1415,11.5942], address:"Prinzregentenstraße 14, 80538 München, Germany", description:"State-backed fund-of-funds and direct investor", region:"munich" },
+      { name: "Target Global",          abbr:"TG", color:"#f39c12", coords:[48.1392,11.5782], address:"Lenbachplatz 3, 80333 München, Germany", description:"International VC firm with focus on tech companies", region:"munich" },
+      { name: "Digital+ Partners",      abbr:"D+", color:"#16a085", coords:[48.1521,11.5812], address:"Maximilianstraße 35, 80539 München, Germany", description:"Focuses on digital technologies and business models", region:"munich" },
+      { name: "Senovo",                 abbr:"SN", color:"#8e44ad", coords:[48.1358,11.5819], address:"Brienner Str. 11, 80333 München, Germany", description:"Early-stage investor in B2B software companies", region:"munich" },
+      { name: "Giant Swarm",            abbr:"GS", color:"#d35400", coords:[48.1350,11.5815], address:"Brienner Str. 11, 80333 München, Germany", description:"Operational VC focusing on cloud-native technologies", region:"munich" },
+      { name: "Acton Capital",          abbr:"AC", color:"#27ae60", coords:[48.1402,11.5763], address:"Maximilianstraße 32, 80539 München, Germany", description:"Growth capital for internet and tech companies", region:"munich" },
+      { name: "Reimann Investors",      abbr:"RI", color:"#c0392b", coords:[48.1443,11.5721], address:"Kardinal-Faulhaber-Straße 14a, 80333 München, Germany", description:"Family office with venture investments", region:"munich" },
+      { name: "MIG Funds",              abbr:"MG", color:"#2980b9", coords:[48.1489,11.5943], address:"Neumarkter Straße 18, 81673 München, Germany", description:"One of Europe's leading early-stage investors", region:"munich" },
+
+      // Other Bavarian
+      { name: "Bayern Kapital",         abbr:"BK", color:"#1abc9c", coords:[48.5667,13.4333], address:"Landshut, Bavaria, Germany", description:"VC arm of the State of Bavaria for innovative tech companies", region:"bavaria" },
+      { name: "btov Partners",          abbr:"BT", color:"#34495e", coords:[47.6588, 9.4733], address:"Radolfzell am Bodensee, Germany", description:"European investment firm with focus on digital and industrial tech", region:"bavaria" },
+
+      // Baden-Württemberg
+      { name: "Battery Ventures",       abbr:"BV", color:"#9b59b6", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Global technology-focused investment firm", region:"baden-wuerttemberg" },
+      { name: "Porsche Ventures",       abbr:"PV", color:"#e74c3c", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Corporate VC arm of Porsche focusing on mobility and beyond", region:"baden-wuerttemberg" },
+      { name: "btov Partners (Stuttgart)", abbr:"BT", color:"#34495e", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Stuttgart office of the European investment firm", region:"baden-wuerttemberg" },
+      { name: "LBBW Venture Capital",   abbr:"LB", color:"#16a085", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Venture arm of the Baden-Württemberg state bank", region:"baden-wuerttemberg" },
+      { name: "High-Tech Gründerfonds", abbr:"HT", color:"#f39c12", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Seed investor focused on high-tech startups", region:"baden-wuerttemberg" },
+      { name: "BMP Ventures",           abbr:"BM", color:"#2c3e50", coords:[48.7758, 9.1829], address:"Stuttgart, Baden-Württemberg, Germany", description:"Early-stage investor with focus on deep tech", region:"baden-wuerttemberg" }
+    ];
+
+    // --- Render markers quickly (text-only), then upgrade to logo icons when ready ---
+    const markers = [];
+
+    function addMarker(firm) {
+      const placeholderIcon = createIcon(firm.abbr, firm.color, null, false);
+      const marker = L.marker(firm.coords, { icon: placeholderIcon })
+        .addTo(map)
+        .bindPopup(`
+          <div style="min-width: 220px">
+            <h3 style="margin:6px 0;color:#2c3e50;">${firm.name}</h3>
+            <p style="margin:4px 0;color:#7f8c8d;">${firm.description}</p>
+            <p style="margin:4px 0;font-size:.9rem;">${firm.address}</p>
+          </div>
+        `);
+      markers.push({ firm, marker });
+      return marker;
+    }
+
+    async function upgradeMarkerIcon({ firm, marker }) {
+      const remote = logos[firm.name];
+      if (!remote) return; // keep text-only icon
+      const dataUrl = await getLogoDataURI(remote);
+      if (!dataUrl) return; // fetch failed -> leave text-only
+      marker.setIcon(createIcon(firm.abbr, firm.color, dataUrl, true));
+    }
+
+    // Add all markers
+    firms.forEach(f => addMarker(f));
+
+    // Upgrade icons as logos resolve (don’t block initial render)
+    (async () => {
+      for (const entry of markers) {
+        upgradeMarkerIcon(entry);
+      }
+    })();
+  </script>
+</body>
+</html>
